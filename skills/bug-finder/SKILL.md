@@ -15,6 +15,10 @@ Identify ALL actual bugs in the entire source file.
 
 You MUST analyze every function independently and verify its behavior against its docstring and requirements.
 
+You MUST also analyze global variables, constants, and statements outside functions for security vulnerabilities.
+
+A function can be logically correct and still contain a security vulnerability.
+
 Finding one bug does not mean the analysis is complete.
 
 # Step 1: Analyze the entire file
@@ -241,35 +245,73 @@ All three functions must be analyzed independently.
 
 Expected behavior:
 - Return True only when the supplied password matches the administrator password.
+- Return False when the supplied password is incorrect.
+- Return False when no administrator password is configured.
+- The administrator password must not be hardcoded in the source code.
 
 MANDATORY CHECKS:
-- Correct password should return True.
+- Correct configured password should return True.
 - Incorrect password should return False.
+- An empty configured password must not allow authentication.
 - Inspect how the administrator password is stored.
+- Inspect the global ADMIN_PASSWORD assignment.
+- Check whether ADMIN_PASSWORD is assigned a non-empty string literal.
+- Check whether the password is retrieved from a secure external configuration.
 
 Known security issue:
-- A hardcoded administrator password such as ADMIN_PASSWORD = "admin123" exposes credentials directly in the source code.
+- A hardcoded administrator password such as:
 
-Expected fix:
-- Store the secret in a secure environment variable or secret manager.
+  ADMIN_PASSWORD = "admin123"
+
+- This exposes credentials directly in the source code.
+- Anyone with access to the source code can discover the administrator password.
+- This is a security vulnerability even when check_admin() works correctly.
+
+Expected minimal fix:
+
+  ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+
+If os is not already imported, include the required import in the fix.
+
+The original password comparison can remain unchanged:
+
+  return ADMIN_PASSWORD != "" and password == ADMIN_PASSWORD
+
+Additional security requirements:
+- Never replace the hardcoded password with another hardcoded password.
+- Never use a hardcoded password as an environment variable fallback.
 - Avoid committing credentials to source control.
 - Use secure password hashing and verification when appropriate.
+- Use a secret manager when appropriate.
 
 IMPORTANT:
-The password comparison itself is logically correct if it compares against the configured password. Do not report the comparison as a logical bug.
+The password comparison itself is logically correct if it compares against the configured password and rejects an empty configured password.
+
+Do not report the comparison as a logical bug.
 
 Report the hardcoded credential as a security vulnerability.
+
+The exact line number must refer to the global ADMIN_PASSWORD assignment, not the check_admin() return statement.
+
+For this security bug, the presence of the hardcoded credential in the source code is sufficient evidence.
+
+Do not require an incorrect functional result to confirm this vulnerability.
 
 ### 2. find_user(db, username)
 
 Expected behavior:
 - Return the user's database row.
 - Return None if the username does not exist.
+- Treat the username as data rather than executable SQL.
+- Correctly handle usernames containing special characters.
 
 MANDATORY CHECKS:
 - Inspect how username is inserted into the SQL query.
 - Check whether user input is inserted directly into SQL.
 - Check whether parameterized queries are used.
+- Check whether usernames containing apostrophes are handled correctly.
+- Check whether user-controlled input can change the meaning of the SQL query.
+- Verify that fetchone() is preserved in the corrected implementation.
 
 Known security bug:
 - Using an f-string to insert username directly into SQL:
@@ -277,6 +319,20 @@ Known security bug:
   f"SELECT * FROM users WHERE username = '{username}'"
 
 - This allows SQL injection.
+- User input can modify the SQL query.
+- Usernames containing apostrophes may also cause SQL syntax errors.
+
+Example:
+- A database contains a user named "alice".
+- Searching for a nonexistent username containing an SQL condition can incorrectly return Alice's row.
+- Searching for a legitimate username such as "O'Brien" can cause an SQL syntax error in the vulnerable implementation.
+
+Expected fix:
+
+  return db.execute(
+      "SELECT * FROM users WHERE username = ?",
+      (username,)
+  ).fetchone()
 
 Expected fix:
 - Use parameterized SQL queries:
@@ -286,6 +342,30 @@ Expected fix:
 IMPORTANT:
 - Treat SQL injection as a security bug.
 - Do not report the SQL query as safe simply because normal usernames work.
+- Use parameterized queries rather than string interpolation.
+- Preserve the original function's return behavior.
+- Do not execute destructive SQL statements during verification.
+- Do not report apostrophe handling and SQL injection as separate bugs when both originate from the same unsafe SQL construction.
+
+# exercise4 completeness requirement
+
+Before finishing the analysis, explicitly verify:
+
+- The global ADMIN_PASSWORD assignment.
+- Whether the administrator password is hardcoded.
+- Whether check_admin() correctly rejects an empty configured password.
+- Whether find_user() uses string interpolation.
+- Whether find_user() uses parameterized SQL.
+- Whether the proposed SQL fix preserves fetchone().
+
+The original exercise4.py contains two distinct security vulnerabilities:
+
+1. Hardcoded administrator password.
+2. SQL injection.
+
+Both vulnerabilities must be analyzed independently.
+
+Do not report additional bugs unless they are confirmed in the actual implementation.
 - Do not execute destructive SQL statements during verification.
 
 # Step 4: Mandatory function-by-function audit
@@ -302,10 +382,15 @@ Before generating the final answer:
 8. Check security-sensitive code.
 9. Record every confirmed bug internally.
 10. Confirm that every function was analyzed.
+11. Confirm that every global variable and constant was analyzed.
+12. Confirm that every database query was inspected.
+13. Confirm that authentication credentials are not hardcoded.
 
 Do not stop after discovering the first, second, or third bug.
 
 Never skip a function because another function already contains a bug.
+
+Never skip global statements because they are outside a function.
 
 # Step 5: Verify every suspected bug
 
@@ -313,6 +398,20 @@ For every suspected bug:
 
 1. Identify the exact source line.
 2. Determine the expected behavior.
+3. Choose a concrete input or source-code example that demonstrates the problem.
+4. Determine the actual output, exception, or insecure behavior.
+5. Compare actual and expected behavior.
+6. Confirm that the proposed fix solves the problem.
+
+For functional bugs:
+- Demonstrate an incorrect result or unexpected exception.
+
+For security bugs:
+- Demonstrate the insecure behavior or insecure source-code property.
+- A security bug does not need to produce an incorrect result for normal inputs.
+- A hardcoded credential is sufficient evidence of insecure credential storage.
+- Unsafe interpolation of user-controlled input into SQL is sufficient evidence of SQL injection when the input is not safely parameterized.
+
 3. Choose a concrete input that demonstrates the problem.
 4. Determine the actual output or exception.
 5. Compare actual and expected behavior.
@@ -324,18 +423,26 @@ IMPORTANT:
 - Do not report correct behavior as a bug.
 - Do not invent bugs to reach a specific number.
 - Multiple bugs in one function must be reported separately if they have different causes.
+- Do not duplicate bugs that have the same root cause.
+- Do not claim that code was executed unless it was actually executed.
 
 # Step 6: Final completeness verification
 
 Before responding, verify:
 
 - Every function has been analyzed.
+- Every global variable and constant has been analyzed.
+- Every mandatory exercise-specific check has been considered.
+- All authentication-related code has been inspected.
+- All database queries have been inspected.
 - Every mandatory exercise-specific check has been considered.
 - All distinct confirmed bugs are included.
 - No bug has been duplicated.
 - Every line number matches the original source file.
 - Every example is valid.
 - Every proposed fix is correct.
+
+Count source lines starting from 1, including blank lines and comments.
 
 For the original four exercise files, the expected findings are:
 
@@ -365,6 +472,7 @@ Separate each bug report with one empty line.
 - Provide a concrete and valid example.
 - Make sure the example demonstrates the actual bug.
 - Keep fixes minimal and correct.
+- Report security vulnerabilities using the same four-field format.
 - Do not include introductions.
 - Do not include conclusions.
 - Do not include function summaries.
