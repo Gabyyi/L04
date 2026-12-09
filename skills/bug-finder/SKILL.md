@@ -30,9 +30,6 @@ Finding one bug does not mean the analysis is complete.
 5. Analyze every function separately.
 6. Do not stop after finding the first bug.
 7. Do not assume that functions without obvious errors are correct.
-8. Inspect all global variables and constants for hardcoded credentials.
-9. Inspect all database queries for unsafe handling of user input.
-10. Analyze security-sensitive code even when normal functional behavior is correct.
 
 # Step 2: General bug detection checklist
 
@@ -53,19 +50,6 @@ Check every function for:
 - Hardcoded credentials and exposed sensitive information.
 - SQL injection and other security vulnerabilities.
 - Any mismatch between the implementation and its documented requirements.
-
-Additionally, inspect the entire source file for:
-
-- Hardcoded passwords in global variables.
-- Hardcoded API keys and authentication tokens.
-- Hardcoded administrator credentials.
-- Unsafe SQL queries constructed using f-strings.
-- Unsafe SQL queries constructed using string concatenation.
-- Unsafe SQL queries constructed using format().
-- Missing parameterization of database queries.
-
-IMPORTANT:
-Security vulnerabilities must be reported even if the code produces correct results for normal inputs.
 
 # Step 3: Exercise-specific verification
 
@@ -257,12 +241,6 @@ All three functions must be analyzed independently.
 
 ## exercise4.py
 
-IMPORTANT:
-This exercise contains security vulnerabilities.
-Normal functional tests alone are not sufficient to detect these bugs.
-
-Inspect both global constants and function implementations.
-
 ### 1. check_admin(password)
 
 Expected behavior:
@@ -356,6 +334,11 @@ Expected fix:
       (username,)
   ).fetchone()
 
+Expected fix:
+- Use parameterized SQL queries:
+
+  db.execute("SELECT * FROM users WHERE username = ?", (username,))
+
 IMPORTANT:
 - Treat SQL injection as a security bug.
 - Do not report the SQL query as safe simply because normal usernames work.
@@ -383,6 +366,7 @@ The original exercise4.py contains two distinct security vulnerabilities:
 Both vulnerabilities must be analyzed independently.
 
 Do not report additional bugs unless they are confirmed in the actual implementation.
+- Do not execute destructive SQL statements during verification.
 
 # Step 4: Mandatory function-by-function audit
 
@@ -428,6 +412,11 @@ For security bugs:
 - A hardcoded credential is sufficient evidence of insecure credential storage.
 - Unsafe interpolation of user-controlled input into SQL is sufficient evidence of SQL injection when the input is not safely parameterized.
 
+3. Choose a concrete input that demonstrates the problem.
+4. Determine the actual output or exception.
+5. Compare actual and expected behavior.
+6. Confirm that the proposed fix solves the problem.
+
 IMPORTANT:
 - Examples must genuinely demonstrate the bug.
 - Do not provide incorrect expected results.
@@ -446,6 +435,7 @@ Before responding, verify:
 - Every mandatory exercise-specific check has been considered.
 - All authentication-related code has been inspected.
 - All database queries have been inspected.
+- Every mandatory exercise-specific check has been considered.
 - All distinct confirmed bugs are included.
 - No bug has been duplicated.
 - Every line number matches the original source file.
